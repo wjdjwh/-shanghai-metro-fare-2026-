@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>上海地铁计次票比价器</title><style>*{box-sizing:border-box}body{background:#f4f1e8;color:#163c37;font:16px/1.6 'Microsoft YaHei',sans-serif;margin:0}main{max-width:850px;margin:auto;padding:25px}header{background:#163c37;border-radius:18px;color:white;padding:22px}h1{font-size:30px;margin:0}section{background:white;margin:15px 0;padding:20px;border-radius:16px}label{display:block;margin:10px 0}input{font:inherit;width:100%;padding:10px;border:1px solid #a3bbb1;border-radius:7px}button{border:0;border-radius:8px;background:#006c5b;color:white;font:bold 16px 'Microsoft YaHei';padding:12px 20px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #d6e2da}.best{background:#d9eee5;font-weight:bold}.big{font-size:34px;font-weight:bold;color:#006c5b}small{color:#4e7068}</style><main><header><h1>上海地铁通勤购票比价</h1><p>选择最便宜的普通支付、计次票，或用完再续购。</p></header><section><label>新单程票价（元）<input type="number" id="fare" min="3" max="50" step="1" value="7"></label><label>本自然月内剩余乘车次数<input type="number" id="count" min="0" max="300" step="1" value="44"></label><label>同一普通支付渠道当月已累计金额（元）<input type="number" id="already" min="0" step="0.01" value="0"></label><button onclick="run()">开始比价</button><p id="error" role="alert"></p></section><section id="result"><div>最优方案</div><div class="big" id="best"></div><p id="save"></p><div id="detail"></div><table><thead><tr><th>方案</th><th>新增支出</th></tr></thead><tbody id="rows"></tbody></table></section><section><h2>适用说明</h2><p>固定单程价、已知当月剩余次数、同一渠道享满90元后的9折。不计算公交换乘、其他特别优惠、日票、市域线或跨月滚动使用。计次票当天按有效期使用，未用完不默认退款；同一身份证同时一份，先用完再续购。请在上海地铁官方App查询出发站和到达站的新票价；往返计两次。</p><p>如果你常坐不同价位的行程、需要公交接驳，或计划跨月激活，实际最优方案可能不同。短期旅游也应比较24元一日票、60元三日票。</p></section></main><script>
+const pk=[[35,190],[45,210],[60,270],[90,390]];function pay(f,n,a){const full=Math.min(n,Math.ceil(Math.max(0,9000-Math.round(a*100))/(f*100)));return f*(100*full+90*(n-full))}function cmp(a,b){return (a.total-b.total)||(a.seq.length-b.seq.length)||(a.unused-b.unused)}function solve(f,n,a){let dp=Array(n+1).fill(null);dp[0]={cost:0,seq:[]};let best={total:pay(f,n,a),seq:[],ordinary:n,unused:0};for(let i=0;i<=n;i++){if(dp[i]===null)continue;let {cost,seq}=dp[i],left=n-i;let p={total:cost+pay(f,left,a),seq,ordinary:left,unused:0};if(cmp(p,best)<0)best=p;for(let [k,price] of pk){if(!left)continue;let q={cost:cost+price*100,seq:[...seq,k]};if(k<=left){let j=i+k;if(dp[j]===null||q.cost<dp[j].cost||(q.cost===dp[j].cost&&q.seq.length<dp[j].seq.length))dp[j]=q}else{let v={total:q.cost,seq:q.seq,ordinary:0,unused:k-left};if(cmp(v,best)<0)best=v}}}return best}
+const fields = ['fare', 'count', 'already'].map(id => document.getElementById(id));
+const result = document.getElementById('result');
+const error = document.getElementById('error');
+
+function clearResult() {
+  result.hidden = true;
+  for (const id of ['best', 'save', 'detail', 'rows']) {
+    document.getElementById(id).textContent = '';
+  }
+  error.textContent = '';
+}
+for (const field of fields) field.addEventListener('input', clearResult);
+
+function run() {
+  clearResult();
+  const values = fields.map(field => field.value.trim());
+  if (values.includes('')) {
+    error.textContent = '请填写全部三项。没有剩余行程或累计金额时，请填 0。';
+    return;
+  }
+  const [f, n, a] = values.map(Number);
+  if (!Number.isInteger(f) || f < 3 || f > 50) {
+    error.textContent = '单程票价须为 3 至 50 元的整数。';
+    return;
+  }
+  if (!Number.isInteger(n) || n < 0 || n > 300) {
+    error.textContent = '剩余乘车次数须为 0 至 300 的整数。';
+    return;
+  }
+  if (!Number.isFinite(a) || a < 0 || !/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(values[2])) {
+    error.textContent = '累计金额须为非负数，最多保留两位小数。';
+    return;
+  }
+  result.hidden = false;
+  let r=solve(f,n,a),ordinary=pay(f,n,a);let fmt=x=>'¥'+(x/100).toFixed(2);let label=r.seq.length?r.seq.map(x=>x+'次票').join(' → ')+'（依次用完续购）':'普通支付';if(r.seq.length===1)label=r.seq[0]+'次票';document.getElementById('best').textContent=label+' '+fmt(r.total);document.getElementById('save').textContent='比全部普通支付节省 '+fmt(ordinary-r.total);document.getElementById('detail').textContent='普通支付 '+r.ordinary+' 次；计次票预计未使用 '+r.unused+' 次。';let all=[['全部普通支付',ordinary],...pk.map(([k,p])=>[k+'次票＋普通补乘',p*100+pay(f,Math.max(0,n-k),a)]),['全局最优（含顺序续购）',r.total]];document.getElementById('rows').innerHTML=all.map(([s,v])=>`<tr class="${v===r.total?'best':''}"><td>${s}</td><td>${fmt(v)}</td></tr>`).join('')}run();</script></html>
